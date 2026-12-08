@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Verify NeonSnake: extract inline JavaScript from index.html and syntax-check with node --check.
+set -euo pipefail
+
+FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/index.html"
+TMP="$(mktemp --suffix=.js)"
+trap 'rm -f "$TMP"' EXIT
+
+# Extract the contents of the <script> block.
+sed -n '/<script>/,/<\/script>/p' "$FILE" | sed '1d;$d' > "$TMP"
+
+node --check "$TMP"
+echo "OK: inline JavaScript passes node --check"

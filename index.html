@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>NeonSnake</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: #05060f;
+    overflow: hidden;
+    font-family: "Courier New", monospace;
+  }
+  #game {
+    display: block;
+    position: absolute;
+    top: 0;
+    left: 0;
+  }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<script>
+(function () {
+  "use strict";
+
+  var canvas = document.getElementById("game");
+  var ctx = canvas.getContext("2d");
+
+  // --- Grid / world ---
+  var GRID = 20;
+  var BASE_STEP_MS = 160;      // tick length at start
+  var SPEEDUP_EVERY = 5;       // foods until speed increases
+  var MIN_STEP_MS = 60;
+
+  // --- Screens ---
+  var SCREEN_START = 0, SCREEN_PLAYING = 1, SCREEN_PAUSED = 2, SCREEN_GAMEOVER = 3;
+  var screen = SCREEN_START;
+
+  // --- Game state ---
+  var snake, dir, pendingDir, food, score, best, foodsEaten, stepMs, acc, lastTime;
+
+  best = loadBest();
+
+  function loadBest() {
+    try {
+      var v = window.localStorage.getItem("neonsnake.best");
+      return v ? parseInt(v, 10) || 0 : 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  function saveBest() {
+    try {
+      window.localStorage.setItem("neonsnake.best", String(best));
+    } catch (e) { /* ignore */ }
+  }
+
+  // --- Layout ---
+  var cell = 20, boardX = 0, boardY = 0, boardSize = 0;
+
+  function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    boardSize = Math.min(canvas.width, canvas.height) * 0.9;
+    cell = boardSize / GRID;
+    boardX = (canvas.width - boardSize) / 2;
+    boardY = (canvas.height - boardSize) / 2;
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  // --- Game setup ---
+  function resetGame() {
+    var mid = Math.floor(GRID / 2);
+    snake = [
+      { x: mid, y: mid },
+      { x: mid - 1, y: mid },
+      { x: mid - 2, y: mid }
+    ];
+    dir = { x: 1, y: 0 };
+    pendingDir = dir;
+    score = 0;
+    foodsEaten = 0;
+    stepMs = BASE_STEP_MS;
+    acc = 0;
+    placeFood();
+  }
+
+  function placeFood() {
+    while (true) {
+      var p = {
+        x: Math.floor(Math.random() * GRID),
+        y: Math.floor(Math.random() * GRID)
+      };
+      var onSnake = false;
+      for (var i = 0; i < snake.length; i++) {
+        if (snake[i].x === p.x && snake[i].y === p.y) { onSnake = true; break; }
+      }
+      if (!onSnake) { food = p; return; }
+    }
+  }
+
+  // --- Update ---
+  function tick() {
+    dir = pendingDir;
+    var head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+
+    // wall hit
+    if (head.x < 0 || head.x >= GRID || head.y < 0 || head.y >= GRID) {
+      gameOver();
+      return;
+    }
+    // self hit (tail cell is fine: it moves away, but check anyway for safety)
+    for (var i = 0; i < snake.length; i++) {
+      if (snake[i].x === head.x && snake[i].y === head.y) {
+        gameOver();
+        return;
+      }
+    }
+
+    snake.unshift(head);
+
+    if (head.x === food.x && head.y === food.y) {
+      score += 10;
+      foodsEaten++;
+      if (foodsEaten % SPEEDUP_EVERY === 0) {
+        stepMs = Math.max(MIN_STEP_MS, stepMs * 0.9);
+      }
+      spawnParticles(food.x, food.y);
+      placeFood();
+    } else {
+      snake.pop();
+    }
+  }
+
+  function gameOver() {
+    screen = SCREEN_GAMEOVER;
+    if (score > best) {
+      best = score;
+      saveBest();
+    }
+  }
+
+  function trySetDir(nx, ny) {
+    // no reversing into itself
+    if (nx === -dir.x && ny === -dir.y) return;
+    pendingDir = { x: nx, y: ny };
+  }
+
+  // --- Input: keyboard ---
+  window.addEventListener("keydown", function (e) {
+    var k = e.key;
+    if (k === "ArrowUp" || k === "w" || k === "W") { trySetDir(0, -1); e.preventDefault(); }
+    else if (k === "ArrowDown" || k === "s" || k === "S") { trySetDir(0, 1); e.preventDefault(); }
+    else if (k === "ArrowLeft" || k === "a" || k === "A") { trySetDir(-1, 0); e.preventDefault(); }
+    else if (k === "ArrowRight" || k === "d" || k === "D") { trySetDir(1, 0); e.preventDefault(); }
+    else if (k === "p" || k === "P" || k === "Escape") {
+      if (screen === SCREEN_PLAYING) screen = SCREEN_PAUSED;
+      else if (screen === SCREEN_PAUSED) screen = SCREEN_PLAYING;
+    }
+    else if (k === " " || k === "Spacebar") {
+      if (screen === SCREEN_START) { resetGame(); screen = SCREEN_PLAYING; }
+      else if (screen === SCREEN_GAMEOVER) { resetGame(); screen = SCREEN_PLAYING; }
+      e.preventDefault();
+    }
+  });
+
+  // --- Input: touch swipe ---
+  var touchStart = null;
+  window.addEventListener("touchstart", function (e) {
+    touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  }, { passive: true });
+
+  window.addEventListener("touchend", function (e) {
+    if (!touchStart) return;
+    var t = e.changedTouches[0];
+    var dx = t.clientX - touchStart.x;
+    var dy = t.clientY - touchStart.y;
+    touchStart = null;
+    if (Math.abs(dx) < 24 && Math.abs(dy) < 24) {
+      // tap: start / restart
+      if (screen === SCREEN_START || screen === SCREEN_GAMEOVER) {
+        resetGame();
+        screen = SCREEN_PLAYING;
+      }
+      return;
+    }
+    if (Math.abs(dx) > Math.abs(dy)) trySetDir(dx > 0 ? 1 : -1, 0);
+    else trySetDir(0, dy > 0 ? 1 : -1);
+  }, { passive: true });
+
+  // --- Particles ---
+  var particles = [];
+
+  function spawnParticles(gx, gy) {
+    var cx = boardX + (gx + 0.5) * cell;
+    var cy = boardY + (gy + 0.5) * cell;
+    for (var i = 0; i < 12; i++) {
+      var a = Math.random() * Math.PI * 2;
+      var sp = 1 + Math.random() * 3;
+      particles.push({
+        x: cx, y: cy,
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        life: 1
+      });
+    }
+  }
+
+  function updateParticles(dt) {
+    for (var i = particles.length - 1; i >= 0; i--) {
+      var p = particles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.life -= dt / 500;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+  }
+
+  // --- Rendering ---
+  function draw() {
+    ctx.fillStyle = "#05060f";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    drawBoard();
+
+    if (screen === SCREEN_PLAYING || screen === SCREEN_PAUSED || screen === SCREEN_GAMEOVER) {
+      drawSnake();
+      drawFood();
+      drawParticles();
+      drawHUD();
+    }
+
+    if (screen === SCREEN_START) drawStartScreen();
+    else if (screen === SCREEN_PAUSED) drawPauseOverlay();
+    else if (screen === SCREEN_GAMEOVER) drawGameOverOverlay();
+  }
+
+  function drawBoard() {
+    ctx.strokeStyle = "rgba(0, 255, 240, 0.15)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(boardX, boardY, boardSize, boardSize);
+    ctx.beginPath();
+    for (var i = 1; i < GRID; i++) {
+      var p = boardX + i * cell;
+      ctx.moveTo(p, boardY); ctx.lineTo(p, boardY + boardSize);
+      var q = boardY + i * cell;
+      ctx.moveTo(boardX, q); ctx.lineTo(boardX + boardSize, q);
+    }
+    ctx.strokeStyle = "rgba(0, 255, 240, 0.05)";
+    ctx.stroke();
+  }
+
+  function drawSnake() {
+    ctx.save();
+    ctx.shadowColor = "#00fff0";
+    ctx.shadowBlur = 15;
+    for (var i = snake.length - 1; i >= 0; i--) {
+      var s = snake[i];
+      var t = 1 - (i / snake.length) * 0.6;
+      ctx.fillStyle = i === 0 ? "#aaffff" : "rgba(0, 255, 240, " + t + ")";
+      var pad = cell * 0.08;
+      ctx.fillRect(
+        boardX + s.x * cell + pad,
+        boardY + s.y * cell + pad,
+        cell - pad * 2,
+        cell - pad * 2
+      );
+    }
+    ctx.restore();
+  }
+
+  function drawFood() {
+    ctx.save();
+    ctx.shadowColor = "#ff00c8";
+    ctx.shadowBlur = 20;
+    ctx.fillStyle = "#ff40d8";
+    var cx = boardX + (food.x + 0.5) * cell;
+    var cy = boardY + (food.y + 0.5) * cell;
+    ctx.beginPath();
+    ctx.arc(cx, cy, cell * 0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawParticles() {
+    ctx.save();
+    ctx.shadowColor = "#ffe000";
+    ctx.shadowBlur = 8;
+    for (var i = 0; i < particles.length; i++) {
+      var p = particles[i];
+      ctx.globalAlpha = Math.max(0, p.life);
+      ctx.fillStyle = "#ffe000";
+      ctx.fillRect(p.x - 2, p.y - 2, 4, 4);
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+
+  function neonText(text, x, y, size, color) {
+    ctx.save();
+    ctx.font = "bold " + size + "px 'Courier New', monospace";
+    ctx.textAlign = "center";
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 20;
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y);
+    ctx.restore();
+  }
+
+  function drawHUD() {
+    ctx.save();
+    ctx.font = "bold " + Math.max(14, cell * 0.6) + "px 'Courier New', monospace";
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#00fff0";
+    ctx.shadowColor = "#00fff0";
+    ctx.shadowBlur = 8;
+    ctx.fillText("SCORE " + score, boardX, boardY - cell * 0.5);
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#ff40d8";
+    ctx.shadowColor = "#ff40d8";
+    ctx.fillText("BEST " + best, boardX + boardSize, boardY - cell * 0.5);
+    ctx.restore();
+  }
+
+  function dim() {
+    ctx.fillStyle = "rgba(5, 6, 15, 0.75)";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+
+  function drawStartScreen() {
+    dim();
+    var cx = canvas.width / 2, cy = canvas.height / 2;
+    neonText("NEONSNAKE", cx, cy - cell * 2, cell * 1.6, "#00fff0");
+    neonText("ARROWS / WASD / SWIPE", cx, cy, cell * 0.7, "#ff40d8");
+    neonText("P or ESC: pause", cx, cy + cell * 1.2, cell * 0.6, "#8899aa");
+    neonText("PRESS SPACE OR TAP TO START", cx, cy + cell * 2.6, cell * 0.7, "#ffe000");
+  }
+
+  function drawPauseOverlay() {
+    dim();
+    neonText("PAUSED", canvas.width / 2, canvas.height / 2, cell * 1.4, "#00fff0");
+    neonText("PRESS P or ESC TO RESUME", canvas.width / 2, canvas.height / 2 + cell * 1.5, cell * 0.6, "#8899aa");
+  }
+
+  function drawGameOverOverlay() {
+    dim();
+    var cx = canvas.width / 2, cy = canvas.height / 2;
+    neonText("GAME OVER", cx, cy - cell, cell * 1.4, "#ff40d8");
+    neonText("SCORE " + score, cx, cy + cell * 0.5, cell * 0.8, "#00fff0");
+    if (score >= best && score > 0) {
+      neonText("NEW BEST!", cx, cy + cell * 1.6, cell * 0.7, "#ffe000");
+    }
+    neonText("PRESS SPACE OR TAP TO RESTART", cx, cy + cell * 2.8, cell * 0.6, "#8899aa");
+  }
+
+  // --- Main loop ---
+  lastTime = performance.now();
+  function frame(now) {
+    var dt = now - lastTime;
+    lastTime = now;
+    if (dt > 250) dt = 250;
+
+    if (screen === SCREEN_PLAYING) {
+      acc += dt;
+      while (acc >= stepMs) {
+        acc -= stepMs;
+        tick();
+        if (screen !== SCREEN_PLAYING) break; // game over mid-tick
+      }
+    }
+    updateParticles(dt);
+    draw();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

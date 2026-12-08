@@ -14,12 +14,12 @@ Goal: Snake game in one file (index.html), vanilla JS + canvas, no libraries.
 - `.serena/` in .gitignore, never committed.
 
 ## Checklist
-- [ ] 1. PLAN.md + .gitignore committed
-- [ ] 2. index.html skeleton + canvas scaling + game loop (grid, snake, food, input, no-reverse)
-- [ ] 3. Screens (start/playing/pause/game over), score, best score localStorage try/catch
-- [ ] 4. Neon rendering + particles + touch swipe
-- [ ] 5. .zeus/verify script (mktemp + node --check), passing
-- [ ] 6. Final verify + commit
+- [x] 1. PLAN.md + .gitignore committed
+- [x] 2. index.html skeleton + canvas scaling + game loop (grid, snake, food, input, no-reverse)
+- [x] 3. Screens (start/playing/pause/game over), score, best score localStorage try/catch
+- [x] 4. Neon rendering + particles + touch swipe
+- [x] 5. .zeus/verify script (mktemp + node --check), passing
+- [x] 6. Final verify + commit
 
 ## Notes
 - Run: open index.html in browser. Verify: `.zeus/verify`.
