@@ -7,7 +7,7 @@ libraries, no dependencies: just open `index.html` in any browser.
 
 Open `index.html` locally, or play it live on GitHub Pages:
 
-**https://zlatko.github.io/neonsnake/**
+**https://cyb3rl00m.github.io/neonsnake/**
 
 ## How to play
 
